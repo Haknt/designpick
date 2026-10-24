@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DesignPick</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header>
+    <h1>DesignPick</h1>
+    <p class="description" id="description"></p>
+  </header>
+
+  <div id="confirmBar" class="confirm-bar" style="display:none;">
+    <div class="confirm-content">
+      <span class="confirm-label">Selected: <strong id="confirmLabel"></strong></span>
+      <textarea id="feedbackInput" class="feedback-input" placeholder="Optional feedback for the AI (e.g. 'but use A's spacing')" rows="1"></textarea>
+      <button class="btn btn-confirm">Send to editor</button>
+      <button class="btn btn-cancel">Cancel</button>
+    </div>
+  </div>
+
+  <div class="grid" id="variantGrid"></div>
+
+  <div class="reject-section">
+    <button class="btn btn-reject">None of these</button>
+  </div>
+
+  <div id="done" class="done-msg" style="display:none;">
+    Selection sent to the conversation.
+  </div>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

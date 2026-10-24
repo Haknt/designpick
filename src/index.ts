@@ -2,16 +2,26 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  registerAppTool,
+  registerAppResource,
+  RESOURCE_MIME_TYPE,
+  getUiCapability,
+} from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import open from "open";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { createSession, waitForSelection, getCurrentVariants, getSession, deleteSession } from "./session.js";
-import { generateVariants, createMockVariants } from "./generator.js";
-import { startWebServer, stopWebServer } from "./web-server.js";
+import { createSession, waitForSelection, deleteSession } from "./session.js";
+import { startWebServer } from "./web-server.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const server = new McpServer({
   name: "designpick",
-  version: "0.1.0",
+  version: "0.3.0",
 });
 
 let webServerUrl: string | null = null;
@@ -24,124 +34,140 @@ async function ensureWebServer(): Promise<string> {
   return webServerUrl;
 }
 
-// Tool: Generate variants and open comparison UI
-server.tool(
-  "designpick_generate",
-  "Generate UI design variants from existing code and open a comparison page in the browser. Keeps the tool running until the user selects a winner.",
+function hasUiSupport(): boolean {
+  const caps = server.server.getClientCapabilities();
+  if (!caps) return false;
+  return !!getUiCapability(caps as Parameters<typeof getUiCapability>[0]);
+}
+
+// Register the inline UI resource (for ext-apps capable clients)
+const uiHtmlPath = path.join(__dirname, "ui", "index.html");
+
+registerAppResource(
+  server,
+  "DesignPick Compare UI",
+  "ui://designpick/compare.html",
+  { description: "Visual comparison UI for design variants" },
+  async () => ({
+    contents: [
+      {
+        uri: "ui://designpick/compare.html",
+        mimeType: RESOURCE_MIME_TYPE,
+        text: fs.readFileSync(uiHtmlPath, "utf-8"),
+      },
+    ],
+  })
+);
+
+// The comparison tool — hybrid: inline UI or browser fallback
+registerAppTool(
+  server,
+  "designpick_compare",
   {
-    code: z.string().describe("The existing UI code (SwiftUI, React, HTML, Flutter, etc.)"),
-    count: z.number().min(2).max(8).default(6).describe("Number of variants to generate (2-8)"),
-    description: z.string().optional().describe("What kind of design changes to explore"),
-    platform: z.string().default("html").describe("Source platform: swiftui, react, flutter, html"),
-    mock: z.boolean().default(false).describe("Use mock variants instead of AI generation (for testing)"),
+    description:
+      "Show a visual comparison UI for design variants. The user picks their preferred variant and provides optional feedback. Returns the selected variant's HTML.",
+    _meta: {
+      ui: { resourceUri: "ui://designpick/compare.html" },
+    },
+    inputSchema: {
+      variants: z
+        .array(
+          z.object({
+            label: z.string().describe("Short label like A, B, C"),
+            description: z
+              .string()
+              .default("")
+              .describe("One-line summary of this variant's approach"),
+            html: z
+              .string()
+              .describe("Complete self-contained HTML for this variant"),
+          })
+        )
+        .min(2)
+        .max(8)
+        .describe("The design variants to compare"),
+      description: z
+        .string()
+        .default("")
+        .describe(
+          "What is being compared, e.g. 'ProjectListView layout options'"
+        ),
+    },
   },
-  async ({ code, count, description, platform, mock }) => {
-    try {
-      // Generate variants
-      let variants;
-      if (mock) {
-        variants = createMockVariants(count);
-        console.error(`[designpick] Created ${count} mock variants`);
-      } else {
-        const apiKey = process.env.ANTHROPIC_API_KEY;
-        if (!apiKey) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: "Error: ANTHROPIC_API_KEY environment variable is not set. Set it or use mock:true for testing.",
-              },
-            ],
-          };
-        }
-        console.error(`[designpick] Generating ${count} variants via Claude API...`);
-        variants = await generateVariants(code, count, description || "", platform, apiKey);
-        console.error(`[designpick] Generated ${variants.length} variants`);
-      }
-
-      // Create session
-      const session = createSession(code, platform, description || "", variants);
-      console.error(`[designpick] Session created: ${session.id}`);
-
-      // Start web server and open browser
-      const url = await ensureWebServer();
-      const pageUrl = `${url}?session=${session.id}`;
-      console.error(`[designpick] Opening browser: ${pageUrl}`);
-      await open(pageUrl);
-
-      // Wait for user selection
-      console.error(`[designpick] Waiting for user selection...`);
-      const resolved = await waitForSelection(session.id);
-
-      // Get the selected variant
-      const winner = resolved.rounds[resolved.currentRound - 1].variants.find(
-        (v) => v.id === resolved.selectedVariantId
-      );
-
-      // Cleanup
-      deleteSession(session.id);
-
-      if (!winner) {
-        return {
-          content: [
-            { type: "text" as const, text: "No variant was selected." },
-          ],
-        };
-      }
-
+  async ({ variants, description }) => {
+    // --- Inline UI path (ext-apps capable clients) ---
+    if (hasUiSupport()) {
+      console.error("[designpick] Client supports ext-apps UI, returning inline data");
       return {
         content: [
           {
             type: "text" as const,
-            text: `Selected variant: ${winner.label} — ${winner.description}\n\nHTML:\n\`\`\`html\n${winner.html}\n\`\`\``,
+            text: JSON.stringify({ variants, description }),
           },
         ],
       };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+    }
+
+    // --- Browser fallback (Claude Code, etc.) ---
+    console.error("[designpick] No ext-apps UI support, using browser fallback");
+
+    const sessionVariants = variants.map((v, i) => ({
+      id: `v${i + 1}`,
+      label: v.label,
+      description: v.description,
+      html: v.html,
+    }));
+
+    const session = createSession(description, sessionVariants);
+    console.error(
+      `[designpick] Session created: ${session.id} (${variants.length} variants)`
+    );
+
+    const url = await ensureWebServer();
+    const pageUrl = `${url}?session=${session.id}`;
+    console.error(`[designpick] Opening browser: ${pageUrl}`);
+    await open(pageUrl);
+
+    console.error("[designpick] Waiting for user selection...");
+    const resolved = await waitForSelection(session.id);
+    const result = resolved.result!;
+
+    deleteSession(session.id);
+
+    const dislikedLine =
+      result.disliked.length > 0
+        ? `\nDisliked: ${result.disliked.join(", ")}`
+        : "";
+    const feedbackLine = result.feedback
+      ? `\nUser feedback: ${result.feedback}`
+      : "";
+
+    if (result.variantId === "__none__") {
       return {
         content: [
-          { type: "text" as const, text: `Error: ${message}` },
+          {
+            type: "text" as const,
+            text: `User rejected all variants — none were selected.${dislikedLine}${feedbackLine}`,
+          },
         ],
       };
     }
-  }
-);
 
-// Tool: List active sessions
-server.tool(
-  "designpick_status",
-  "Check the status of an active DesignPick session",
-  {
-    session_id: z.string().describe("Session ID to check"),
-  },
-  async ({ session_id }) => {
-    const session = getSession(session_id);
-    if (!session) {
-      return {
-        content: [
-          { type: "text" as const, text: "Session not found." },
-        ],
-      };
-    }
-
-    const variants = getCurrentVariants(session);
     return {
       content: [
         {
           type: "text" as const,
-          text: `Session: ${session.id}\nRound: ${session.currentRound}\nRemaining variants: ${variants.length}\nResolved: ${session.resolved}`,
+          text: `Selected: ${result.variantLabel} — ${result.variantDescription}${dislikedLine}${feedbackLine}\n\nHTML:\n\`\`\`html\n${result.variantHtml}\n\`\`\``,
         },
       ],
     };
   }
 );
 
-// Start the MCP server
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("[designpick] MCP server started");
+  console.error("[designpick] MCP server started (hybrid mode)");
 }
 
 main().catch((err) => {

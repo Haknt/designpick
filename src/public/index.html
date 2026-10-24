@@ -10,17 +10,28 @@
   <header>
     <div class="header-left">
       <h1>DesignPick</h1>
-      <span class="round-badge" id="roundBadge">Round 1</span>
     </div>
     <p class="description" id="description"></p>
   </header>
 
-  <div class="toolbar">
-    <span class="status" id="status">Loading...</span>
-    <button class="btn btn-select" id="selectBtn" disabled>Select Winner</button>
+  <div id="confirmBar" class="confirm-bar" style="display:none;">
+    <div class="confirm-content">
+      <span class="confirm-label">Selected: <strong id="confirmLabel"></strong></span>
+      <textarea id="feedbackInput" class="feedback-input" placeholder="Optional feedback for the AI (e.g. 'but use A's spacing')" rows="1"></textarea>
+      <button class="btn btn-confirm">Send to editor</button>
+      <button class="btn btn-cancel">Cancel</button>
+    </div>
   </div>
 
   <div class="grid" id="variantGrid"></div>
+
+  <div class="reject-section">
+    <button class="btn btn-reject">None of these</button>
+  </div>
+
+  <div id="done" class="done-msg" style="display:none;">
+    Selection sent. You can close this tab.
+  </div>
 
   <script src="/app.js"></script>
 </body>

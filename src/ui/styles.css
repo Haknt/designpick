@@ -1,0 +1,281 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: #000;
+  color: #f5f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro", system-ui, sans-serif;
+  padding: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+h1 {
+  font-size: 14px;
+  font-weight: 600;
+  color: #98989d;
+}
+
+.description {
+  font-size: 12px;
+  color: #636366;
+}
+
+/* Grid */
+
+.grid {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.grid.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* Variant card */
+
+.variant-card {
+  background: #0d0d0d;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #2a2a2a;
+  transition: border-color 0.15s ease;
+}
+
+.variant-card.selected {
+  border-color: #5e5ce6;
+}
+
+.variant-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid #2a2a2a;
+  background: rgba(94, 92, 230, 0.04);
+}
+
+.variant-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.variant-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5e5ce6;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.variant-desc {
+  font-size: 11px;
+  color: #636366;
+}
+
+.variant-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.dislike-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid #333;
+  background: transparent;
+  color: #636366;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dislike-btn:hover {
+  border-color: #ff453a;
+  color: #ff453a;
+}
+
+.dislike-btn.active {
+  background: #ff453a20;
+  border-color: #ff453a;
+  color: #ff453a;
+}
+
+.pick-btn {
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid #333;
+  background: transparent;
+  color: #98989d;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pick-btn:hover {
+  border-color: #5e5ce6;
+  color: #5e5ce6;
+}
+
+.pick-btn.active {
+  background: #5e5ce6;
+  border-color: #5e5ce6;
+  color: #fff;
+}
+
+/* Disliked card */
+
+.variant-card.disliked {
+  opacity: 0.4;
+  border-color: #ff453a40;
+}
+
+.variant-card.disliked .variant-preview {
+  pointer-events: none;
+}
+
+/* Preview */
+
+.variant-preview {
+  height: 500px;
+  background: #000;
+  overflow: hidden;
+  position: relative;
+}
+
+.variant-preview iframe {
+  border: none;
+  width: 100%;
+  height: 100%;
+  transform-origin: top left;
+}
+
+/* Confirm bar */
+
+.confirm-bar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: #1a1a1a;
+  border: 1px solid #5e5ce640;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+}
+
+.confirm-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.confirm-label {
+  font-size: 12px;
+  color: #98989d;
+  flex-shrink: 0;
+}
+
+.confirm-label strong {
+  color: #5e5ce6;
+}
+
+.feedback-input {
+  flex: 1;
+  background: #0d0d0d;
+  border: 1px solid #2a2a2a;
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: #f5f5f7;
+  font-size: 12px;
+  font-family: inherit;
+  resize: none;
+  min-width: 0;
+}
+
+.feedback-input:focus {
+  outline: none;
+  border-color: #5e5ce640;
+}
+
+.feedback-input::placeholder {
+  color: #48484a;
+}
+
+.btn {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease;
+}
+
+.btn:hover {
+  opacity: 0.85;
+}
+
+.btn-confirm {
+  background: #5e5ce6;
+  color: #fff;
+}
+
+.btn-cancel {
+  background: transparent;
+  border: 1px solid #333;
+  color: #98989d;
+}
+
+/* Reject all */
+
+.reject-section {
+  text-align: center;
+  padding: 16px 0;
+}
+
+.btn-reject {
+  background: transparent;
+  border: 1px solid #333;
+  color: #636366;
+}
+
+.btn-reject:hover {
+  border-color: #636366;
+  color: #98989d;
+}
+
+/* Done */
+
+.done-msg {
+  text-align: center;
+  padding: 40px 20px;
+  font-size: 14px;
+  color: #636366;
+}
+
+/* Loading */
+
+.loading {
+  text-align: center;
+  padding: 40px 20px;
+  font-size: 13px;
+  color: #48484a;
+}

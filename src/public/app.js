@@ -1,159 +1,239 @@
-const grid = document.getElementById("variantGrid");
-const status = document.getElementById("status");
-const selectBtn = document.getElementById("selectBtn");
-const roundBadge = document.getElementById("roundBadge");
-const descriptionEl = document.getElementById("description");
+var grid = document.getElementById("variantGrid");
+var descriptionEl = document.getElementById("description");
+var confirmBar = document.getElementById("confirmBar");
+var confirmLabel = document.getElementById("confirmLabel");
+var feedbackInput = document.getElementById("feedbackInput");
+var doneEl = document.getElementById("done");
+var rejectSection = document.querySelector(".reject-section");
 
-let sessionId = null;
-let variants = [];
-let keptIds = new Set();
+var sessionId = null;
+var variants = [];
+var selectedId = null;
+var dislikedIds = new Set();
+var rejectMode = false;
 
-async function init() {
-  // Get session ID from URL params
-  const params = new URLSearchParams(window.location.search);
+// --- Init ---
+
+(async function init() {
+  var params = new URLSearchParams(window.location.search);
   sessionId = params.get("session");
+  if (!sessionId) return;
 
-  if (!sessionId) {
-    status.textContent = "No session ID provided";
-    return;
-  }
-
-  await loadSession();
-}
-
-async function loadSession() {
   try {
-    const res = await fetch(`/api/session/${sessionId}`);
+    var res = await fetch("/api/session/" + sessionId);
     if (!res.ok) throw new Error("Session not found");
-
-    const data = await res.json();
+    var data = await res.json();
     variants = data.variants;
-    roundBadge.textContent = `Round ${data.round}`;
     descriptionEl.textContent = data.description || "";
-    keptIds.clear();
-    renderVariants();
-    updateStatus();
+    render();
   } catch (err) {
-    status.textContent = `Error: ${err.message}`;
+    grid.textContent = "Error: " + err.message;
   }
-}
+})();
 
-function renderVariants() {
+// --- Render ---
+
+function render() {
   grid.innerHTML = "";
 
-  for (const variant of variants) {
-    const card = document.createElement("div");
-    card.className = `variant-card${variant.eliminated ? " eliminated" : ""}${keptIds.has(variant.id) ? " kept" : ""}`;
-    card.dataset.id = variant.id;
+  var html = variants[0] ? variants[0].html : "";
+  var isWide = (html.includes("sidebar") || html.includes("panel"))
+    && (html.includes("display:flex") || html.includes("display: flex"));
+  grid.className = isWide ? "grid" : "grid two-col";
 
-    card.innerHTML = `
-      <div class="variant-header">
-        <div class="variant-label">
-          <span class="letter">${variant.label}</span>
-          <span class="desc">${variant.description}</span>
-        </div>
-        <div class="variant-actions">
-          <button class="keep-btn${keptIds.has(variant.id) ? " active" : ""}" title="Keep" onclick="toggleKeep('${variant.id}')">&#10003;</button>
-          <button class="eliminate-btn" title="Eliminate" onclick="eliminate('${variant.id}')">&#10005;</button>
-        </div>
-      </div>
-      <div class="variant-preview">
-        <iframe srcdoc="${escapeAttr(variant.html)}" sandbox="allow-scripts"></iframe>
-      </div>
-    `;
+  for (var i = 0; i < variants.length; i++) {
+    var v = variants[i];
+    var sel = selectedId === v.id;
+    var dis = dislikedIds.has(v.id);
+    var div = document.createElement("div");
+    div.className = "variant-card" + (sel ? " selected" : "") + (dis ? " disliked" : "");
 
-    grid.appendChild(card);
+    div.innerHTML =
+      '<div class="variant-header">' +
+        '<div class="variant-info">' +
+          '<span class="variant-label">' + v.label + '</span>' +
+          '<span class="variant-desc">' + v.description + '</span>' +
+        '</div>' +
+        '<div class="variant-actions">' +
+          '<button class="dislike-btn' + (dis ? " active" : "") + '" data-action="dislike" data-id="' + v.id + '" title="Dislike">&#x2717;</button>' +
+          '<button class="pick-btn' + (sel ? " active" : "") + '" data-action="pick" data-id="' + v.id + '">' + (sel ? "Selected" : "Pick") + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="variant-preview">' +
+        '<iframe srcdoc="' + escapeAttr(injectSizer(v.html, v.id)) + '" sandbox="allow-scripts"></iframe>' +
+      '</div>';
+
+    grid.appendChild(div);
   }
 }
 
 function escapeAttr(str) {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return str.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-async function eliminate(variantId) {
-  const res = await fetch("/api/eliminate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId, variantId }),
-  });
-
-  if (res.ok) {
-    const card = document.querySelector(`[data-id="${variantId}"]`);
-    if (card) card.classList.add("eliminated");
-    variants = variants.map((v) =>
-      v.id === variantId ? { ...v, eliminated: true } : v
-    );
-    keptIds.delete(variantId);
-    updateStatus();
+// Inject sizing script into variant HTML so iframe reports its content dimensions
+function injectSizer(html, variantId) {
+  var script = '<script>' +
+    'window.addEventListener("load",function(){' +
+      'var b=document.body;var d=document.documentElement;' +
+      'var w=Math.max(b.scrollWidth,b.offsetWidth,d.scrollWidth,d.offsetWidth);' +
+      'var h=Math.max(b.scrollHeight,b.offsetHeight,d.scrollHeight,d.offsetHeight);' +
+      'window.parent.postMessage({type:"dp-size",id:"'+variantId+'",w:w,h:h},"*");' +
+    '});' +
+  '<\/script>';
+  if (html.includes('</body>')) {
+    return html.replace('</body>', script + '</body>');
   }
+  return html + script;
 }
 
-function toggleKeep(variantId) {
-  if (keptIds.has(variantId)) {
-    keptIds.delete(variantId);
-  } else {
-    keptIds.add(variantId);
-  }
+// Listen for size reports from iframes and apply scaling
+window.addEventListener("message", function (e) {
+  if (!e.data || e.data.type !== "dp-size") return;
 
-  const card = document.querySelector(`[data-id="${variantId}"]`);
-  if (card) card.classList.toggle("kept", keptIds.has(variantId));
+  var iframes = document.querySelectorAll(".variant-preview iframe");
+  for (var i = 0; i < iframes.length; i++) {
+    if (iframes[i].contentWindow === e.source) {
+      var preview = iframes[i].parentElement;
+      var contentW = e.data.w;
+      var contentH = e.data.h;
+      var containerW = preview.clientWidth;
 
-  const btn = card?.querySelector(".keep-btn");
-  if (btn) btn.classList.toggle("active", keptIds.has(variantId));
+      // Set iframe to content's natural size
+      iframes[i].style.width = contentW + "px";
+      iframes[i].style.height = contentH + "px";
 
-  updateStatus();
-}
+      // Scale to fit container width
+      var scale = Math.min(containerW / contentW, 1);
+      iframes[i].style.transform = "scale(" + scale + ")";
+      iframes[i].style.transformOrigin = "top left";
 
-function updateStatus() {
-  const active = variants.filter((v) => !v.eliminated);
-  const kept = keptIds.size;
-
-  status.textContent = `${active.length} remaining${kept > 0 ? ` · ${kept} kept` : ""}`;
-
-  // Enable select button when exactly 1 is kept or 1 remains
-  selectBtn.disabled = !(kept === 1 || active.length === 1);
-}
-
-selectBtn.addEventListener("click", async () => {
-  let winnerId;
-
-  if (keptIds.size === 1) {
-    winnerId = [...keptIds][0];
-  } else {
-    const active = variants.filter((v) => !v.eliminated);
-    if (active.length === 1) winnerId = active[0].id;
-  }
-
-  if (!winnerId) return;
-
-  const res = await fetch("/api/select", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId, variantId: winnerId }),
-  });
-
-  if (res.ok) {
-    const winner = variants.find((v) => v.id === winnerId);
-    grid.innerHTML = `
-      <div class="variant-card kept" style="grid-column: 1 / -1; max-width: 600px; margin: 0 auto;">
-        <div class="variant-header">
-          <div class="variant-label">
-            <span class="letter">${winner.label}</span>
-            <span class="desc">Winner — ${winner.description}</span>
-          </div>
-        </div>
-        <div class="variant-preview">
-          <iframe srcdoc="${escapeAttr(winner.html)}" sandbox="allow-scripts"></iframe>
-        </div>
-      </div>
-    `;
-    status.textContent = "Selection complete. You can close this tab.";
-    selectBtn.disabled = true;
+      // Adjust preview height to match scaled content (max 800px)
+      var scaledH = Math.min(contentH * scale, 800);
+      preview.style.height = scaledH + "px";
+      break;
+    }
   }
 });
 
-init();
+// --- Actions via event delegation ---
+
+grid.addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-action]");
+  if (!btn) return;
+
+  var id = btn.dataset.id;
+  var action = btn.dataset.action;
+
+  if (action === "dislike") {
+    if (dislikedIds.has(id)) {
+      dislikedIds.delete(id);
+    } else {
+      dislikedIds.add(id);
+      if (selectedId === id) selectedId = null;
+    }
+  } else if (action === "pick") {
+    dislikedIds.delete(id);
+    selectedId = selectedId === id ? null : id;
+    rejectMode = false;
+  }
+
+  updateBar();
+  render();
+});
+
+// --- None of these ---
+
+document.querySelector(".btn-reject").addEventListener("click", function () {
+  rejectMode = true;
+  selectedId = null;
+  updateBar();
+  render();
+});
+
+// --- Confirm bar ---
+
+function updateBar() {
+  if (!selectedId && !rejectMode && dislikedIds.size === 0) {
+    confirmBar.style.display = "none";
+    return;
+  }
+
+  confirmBar.style.display = "block";
+
+  if (rejectMode) {
+    confirmLabel.textContent = "None selected";
+    feedbackInput.placeholder = "Tell the AI what to try instead...";
+  } else if (selectedId) {
+    var v = variants.find(function (x) { return x.id === selectedId; });
+    var parts = [v.label];
+    var disLabels = getDislikedLabels();
+    if (disLabels.length) parts.push("Disliked: " + disLabels.join(", "));
+    confirmLabel.textContent = parts.join(" · ");
+    feedbackInput.placeholder = "Optional feedback (e.g. 'but use A's spacing')";
+  } else {
+    confirmLabel.textContent = "Disliked: " + getDislikedLabels().join(", ");
+    feedbackInput.placeholder = "Pick one you like, or click 'None of these'";
+  }
+
+  feedbackInput.value = "";
+  feedbackInput.focus();
+}
+
+function getDislikedLabels() {
+  return variants.filter(function (v) { return dislikedIds.has(v.id); }).map(function (v) { return v.label; });
+}
+
+// --- Submit ---
+
+function submit() {
+  if (!selectedId && !rejectMode) return;
+
+  var feedback = feedbackInput.value.trim();
+  var variantId = rejectMode ? "__none__" : selectedId;
+  var disliked = getDislikedLabels();
+
+  var xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/select");
+  xhr.setRequestHeader("Content-Type", "application/json");
+  xhr.onload = function () {
+    if (xhr.status === 200) {
+      window.close();
+      grid.style.display = "none";
+      confirmBar.style.display = "none";
+      if (rejectSection) rejectSection.style.display = "none";
+      doneEl.style.display = "block";
+    } else {
+      alert("Error: " + xhr.responseText);
+    }
+  };
+  xhr.onerror = function () {
+    alert("Network error");
+  };
+  xhr.send(JSON.stringify({
+    sessionId: sessionId,
+    variantId: variantId,
+    feedback: feedback,
+    disliked: disliked
+  }));
+}
+
+// Send to editor button
+document.querySelector(".btn-confirm").addEventListener("click", submit);
+
+// Cancel button
+document.querySelector(".btn-cancel").addEventListener("click", function () {
+  selectedId = null;
+  dislikedIds.clear();
+  rejectMode = false;
+  confirmBar.style.display = "none";
+  render();
+});
+
+// Enter key in feedback
+feedbackInput.addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    submit();
+  }
+});
